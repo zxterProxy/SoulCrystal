@@ -1,5 +1,6 @@
 package dev.zxter.soulcrystal;
 
+import com.mojang.nbt.tags.CompoundTag;
 import net.minecraft.core.entity.Mob;
 import net.minecraft.core.entity.player.Player;
 import net.minecraft.core.item.ItemStack;
@@ -33,7 +34,11 @@ public final class Rituals {
         var actions = ((Host) player.world).soulcrystal$actions();
         if (actions.size() >= MAX_ACTIVE || actions.stream().anyMatch(a -> a.player == player)) return;
         Action a = new Action(player, crystal, null, x, y, z);
-        if (!a.valid(player.world)) return;
+        if (!a.valid(player.world)) {
+            SoulCrystal.LOG.warning("Soul release refused before ritual: " + a.invalidReason(player.world));
+            player.sendStatusMessageTranslated("soulcrystal.interrupted");
+            return;
+        }
         actions.add(a);
         player.sendStatusMessageTranslated("soulcrystal.releasing");
         a.drawSafely(player.world, 0);
@@ -46,7 +51,9 @@ public final class Rituals {
             Action a = it.next();
             boolean removed = false;
             try {
-                if (!a.valid(world)) {
+                String reason = a.invalidReason(world);
+                if (reason != null) {
+                    if (a.target == null) SoulCrystal.LOG.warning("Soul release interrupted: " + reason);
                     it.remove();
                     removed = true;
                     if (!a.player.removed && a.player.world == world && a.player.isAlive())
@@ -61,7 +68,7 @@ public final class Rituals {
                     double x = a.x(), y = a.y(), z = a.z();
                     boolean ok = a.target != null
                             ? ItemSoulCrystal.captureNow(a.crystal, a.player, a.target)
-                            : ItemSoulCrystal.releaseNow(a.crystal, world, a.player, a.bx, a.by, a.bz);
+                            : ItemSoulCrystal.releaseNow(a.player.inventory.getCurrentItem(), world, a.player, a.bx, a.by, a.bz);
                     if (ok) {
                         playCompletionSound(world, x, y + 0.4, z);
                         burst(world, x, y + 0.65, z, a.tint());
@@ -82,27 +89,40 @@ public final class Rituals {
         final ItemStack crystal;
         final Mob target;
         final int bx, by, bz;
+        final int slot;
+        final CompoundTag soul;
         int age;
         Action(Player player, ItemStack crystal, Mob target, int bx, int by, int bz) {
             this.player = player; this.crystal = crystal; this.target = target;
             this.bx = bx; this.by = by; this.bz = bz;
+            this.slot = player.inventory.getCurrentSlot();
+            this.soul = target == null ? ItemSoulCrystal.storedSoul(crystal) : null;
         }
         double x() { return target != null ? target.x : bx + 0.5; }
         double y() { return target != null ? target.bb.minY : by; }
         double z() { return target != null ? target.z : bz + 0.5; }
         int tint() { return target != null ? BLUE : RED; }
-        boolean valid(World world) {
-            if (player.world != world || player.removed || !player.isAlive()
-                    || !world.getEntitiesWithinAABB(Player.class, player.bb).contains(player)
-                    || player.inventory.getCurrentItem() != crystal || crystal.stackSize != 1
-                    || !ItemSoulCrystal.isCrystal(crystal)
-                    || ItemSoulCrystal.filled(crystal) != (target == null)) return false;
+        boolean valid(World world) { return invalidReason(world) == null; }
+        String invalidReason(World world) {
+            if (player.world != world || player.removed || !player.isAlive()) return "player unavailable";
+            if (!world.getEntitiesWithinAABB(Player.class, player.bb).contains(player)) return "player not in world";
+            ItemStack held = player.inventory.getCurrentItem();
+            if (player.inventory.getCurrentSlot() != slot || !ItemSoulCrystal.isCrystal(held)
+                    || held.stackSize != 1 || ItemSoulCrystal.filled(held) != (target == null)) return "held item/slot changed";
+            if (target != null) {
+                if (held != crystal) return "capture crystal replaced";
+            } else {
+                // The server can replace the stack with an equivalent copy after a block-use packet.
+                if (!ItemSoulCrystal.hasSoul(held) || !soul.equals(ItemSoulCrystal.storedSoul(held))) return "stored entity NBT changed or missing";
+            }
             double dx = player.x - x(), dy = player.y - y(), dz = player.z - z();
-            if (dx * dx + dy * dy + dz * dz > MAX_RANGE_SQ) return false;
-            if (!world.isChunkLoaded(((int)Math.floor(x())) >> 4, ((int)Math.floor(z())) >> 4)) return false;
-            if (target != null) return ItemSoulCrystal.canCapture(player, target)
-                    && world.getEntitiesWithinAABB(Mob.class, target.bb).contains(target);
-            return world.canMineBlock(player, bx, by, bz);
+            if (dx * dx + dy * dy + dz * dz > MAX_RANGE_SQ) return "out of ritual range";
+            if (!world.isChunkLoaded(((int)Math.floor(x())) >> 4, ((int)Math.floor(z())) >> 4)) return "chunk unloaded";
+            if (target != null) {
+                if (!ItemSoulCrystal.canCapture(player, target)
+                        || !world.getEntitiesWithinAABB(Mob.class, target.bb).contains(target)) return "target unavailable";
+            } else if (!world.canMineBlock(player, bx, by, bz)) return "target protected";
+            return null;
         }
         void drawSafely(World world, int age) {
             try { draw(world, age); }

@@ -29,8 +29,14 @@ public final class ItemSoulCrystal extends Item {
         return isCrystal(stack) && (hasSoul(stack) || stack.getMetadata() == 1);
     }
 
-    private static boolean hasSoul(ItemStack stack) {
+    static boolean hasSoul(ItemStack stack) {
         return stack.getData().containsKey(SOUL) && stack.getData().getCompound(SOUL).containsKey("id");
+    }
+
+    // A filled stack may be copied/replaced by the multiplayer inventory controller.
+    // Compare the actual stored entity instead of Java object identity.
+    static CompoundTag storedSoul(ItemStack stack) {
+        return stack.getData().getCompound(SOUL);
     }
 
     public static String storedType(ItemStack stack) { return stack.getData().getString(TYPE); }
@@ -91,31 +97,46 @@ public final class ItemSoulCrystal extends Item {
                                 Side side, double hitX, double hitY) {
         if (!filled(stack)) return false;
         if (world.isClientSide) return true;
-        if (stack.stackSize != 1 || !hasSoul(stack)) return true;
+        // Never use a packet/controller stack as the authoritative inventory entry.
+        ItemStack held = player.inventory.getCurrentItem();
+        if (!isCrystal(held) || held.stackSize != 1 || !hasSoul(held)) {
+            releaseFailure(player, "soulcrystal.restore_failed", "held crystal has no valid entity NBT");
+            return true;
+        }
         int x = pos.x() + side.offsetX();
         int y = pos.y() + side.offsetY();
         int z = pos.z() + side.offsetZ();
-        if (y < 0 || y >= world.getHeightBlocks() || !world.canMineBlock(player, x, y, z)
-                || !world.isChunkLoaded(x >> 4, z >> 4)) {
-            player.sendStatusMessageTranslated("soulcrystal.no_space");
-            return true;
-        }
-        Rituals.beginRelease(player, stack, x, y, z);
+        if (!canReleaseAt(world, player, x, y, z)) return true;
+        Rituals.beginRelease(player, held, x, y, z);
         return true;
     }
 
-    static boolean releaseNow(ItemStack stack, World world, Player player, int x, int y, int z) {
-        if (!hasSoul(stack) || stack.stackSize != 1 || y < 0 || y >= world.getHeightBlocks()
-                || !world.canMineBlock(player, x, y, z) || !world.isChunkLoaded(x >> 4, z >> 4)) {
-            player.sendStatusMessageTranslated("soulcrystal.no_space");
-            return false;
+    static boolean canReleaseAt(World world, Player player, int x, int y, int z) {
+        if (y < 0 || y >= world.getHeightBlocks() || !world.isChunkLoaded(x >> 4, z >> 4)) {
+            return releaseFailure(player, "soulcrystal.no_space", "target outside loaded world: " + x + "," + y + "," + z);
         }
+        if (!world.canMineBlock(player, x, y, z)) {
+            return releaseFailure(player, "soulcrystal.protected", "target protected: " + x + "," + y + "," + z);
+        }
+        return true;
+    }
+
+    private static boolean releaseFailure(Player player, String message, String reason) {
+        SoulCrystal.LOG.warning("Soul release refused: " + reason);
+        player.sendStatusMessageTranslated(message);
+        return false;
+    }
+
+    static boolean releaseNow(ItemStack stack, World world, Player player, int x, int y, int z) {
+        if (!isCrystal(stack) || !hasSoul(stack) || stack.stackSize != 1) {
+            return releaseFailure(player, "soulcrystal.restore_failed", "missing entity NBT at completion");
+        }
+        if (!canReleaseAt(world, player, x, y, z)) return false;
         Mob mob;
         try {
             Entity entity = EntityDispatcher.getInstance().createEntityFromNBT(stack.getData().getCompound(SOUL), world);
             if (!(entity instanceof Mob restored) || restored instanceof Player || !restored.isAlive()) {
-                player.sendStatusMessageTranslated("soulcrystal.restore_failed");
-                return false;
+                return releaseFailure(player, "soulcrystal.restore_failed", "entity dispatcher could not restore " + storedType(stack));
             }
             mob = restored;
             mob.absMoveTo(x + 0.5, y, z + 0.5, player.yRot, 0);
@@ -125,15 +146,12 @@ public final class ItemSoulCrystal extends Item {
             if (mob.bb.minY < 0 || mob.bb.maxY > world.getHeightBlocks()
                     || !world.getCubes(mob, mob.bb).isEmpty()
                     || !world.getEntitiesWithinAABBExcludingEntity(mob, mob.bb).isEmpty()) {
-                player.sendStatusMessageTranslated("soulcrystal.no_space");
-                return false;
+                return releaseFailure(player, "soulcrystal.no_space", "spawn bounding box obstructed for " + storedType(stack));
             }
-            world.entityJoinedWorld(mob);
-            // Do not empty the crystal unless the entity actually entered the world.
-            if (!world.getEntitiesWithinAABB(Mob.class, mob.bb).contains(mob)) {
-                mob.remove();
-                player.sendStatusMessageTranslated("soulcrystal.restore_failed");
-                return false;
+            // BTA returns the authoritative success flag. A spatial query immediately
+            // after spawning is not a reliable registration/ownership check.
+            if (!world.entityJoinedWorld(mob)) {
+                return releaseFailure(player, "soulcrystal.restore_failed", "entityJoinedWorld returned false for " + storedType(stack));
             }
         } catch (RuntimeException e) {
             SoulCrystal.LOG.warning("Soul release failed: " + e);
