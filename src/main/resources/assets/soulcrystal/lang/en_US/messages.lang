@@ -1,0 +1,14 @@
+soulcrystal.empty=Empty
+soulcrystal.contains=Creature:
+soulcrystal.name=Name:
+soulcrystal.capture_hint=Right-click a creature to capture it.
+soulcrystal.release_hint=Right-click a block to release it.
+soulcrystal.captured=Soul captured.
+soulcrystal.released=Soul released.
+soulcrystal.capture_failed=This creature cannot be captured right now.
+soulcrystal.restore_failed=Could not release the creature. Its soul remains inside.
+soulcrystal.no_space=Not enough space to release the creature.
+
+soulcrystal.capturing=Channeling soul...
+soulcrystal.releasing=Summoning soul...
+soulcrystal.interrupted=Ritual interrupted.

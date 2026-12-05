@@ -1,0 +1,15 @@
+{
+  "ritual.complete": {
+    "attenuation_distance": 24,
+    "sounds": [
+      "cure1.ogg",
+      "cure2.ogg",
+      "cure3.ogg",
+      "cure4.ogg",
+      "cure5.ogg",
+      "cure6.ogg",
+      "cure7.ogg",
+      "cure8.ogg"
+    ]
+  }
+}

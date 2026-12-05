@@ -1,0 +1,14 @@
+soulcrystal.empty=Пустой
+soulcrystal.contains=Существо:
+soulcrystal.name=Имя:
+soulcrystal.capture_hint=ПКМ по существу — заточить душу.
+soulcrystal.release_hint=ПКМ по блоку — освободить душу.
+soulcrystal.captured=Душа заточена.
+soulcrystal.released=Душа освобождена.
+soulcrystal.capture_failed=Сейчас это существо нельзя заточить.
+soulcrystal.restore_failed=Не удалось освободить существо. Душа осталась в кристалле.
+soulcrystal.no_space=Недостаточно места для освобождения существа.
+
+soulcrystal.capturing=Заточение души…
+soulcrystal.releasing=Призыв души…
+soulcrystal.interrupted=Ритуал прерван.

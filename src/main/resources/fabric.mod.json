@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "soulcrystal",
+  "version": "1.1.1",
+  "name": "Soul Crystal",
+  "description": "A reusable crystal for carrying living creatures.",
+  "authors": ["zxterProxy"],
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.zxter.soulcrystal.SoulCrystal"],
+    "client": ["dev.zxter.soulcrystal.SoulCrystalClient"]
+  },
+  "mixins": ["soulcrystal.mixins.json"],
+  "icon": "assets/soulcrystal/textures/item/soul_crystal_0.png",
+  "depends": {"minecraft": "8.0.1", "java": ">=17", "fabricloader": ">=0.18.4-bta.11", "halplibe": ">=6.2.0"}
+}

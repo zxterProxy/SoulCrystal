@@ -1,0 +1,67 @@
+import java.security.MessageDigest
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+plugins { id 'java' }
+group = 'dev.zxter'
+version = '1.1.1-bta8.0.1'
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.thesignalumproject.net/releases' }
+    maven { url = 'https://maven.thesignalumproject.net/infrastructure' }
+    maven { url = 'https://maven.danygames2014.net/signalum' }
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+def client = layout.buildDirectory.file('bta-api/client.jar')
+def prepareBta = tasks.register('prepareBta') {
+    outputs.file(client)
+    doLast {
+        def dest = client.get().asFile
+        dest.parentFile.mkdirs()
+        def sha = '389f042bfd5c02f2bb282303a679a2371e6d6d8c80c6d7afec0a9f48c749b982'
+        def hash = { File f ->
+            def md = MessageDigest.getInstance('SHA-256')
+            f.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                int n
+                while ((n = input.read(buffer)) != -1) md.update(buffer, 0, n)
+            }
+            md.digest().encodeHex().toString()
+        }
+        if (dest.exists() && hash(dest) == sha) return
+        def tmp = new File(dest.parentFile, 'client.jar.part')
+        try {
+            def conn = new URI('https://downloads.betterthanadventure.net/bta-client/release/v8.0.1/client.jar').toURL().openConnection()
+            conn.connectTimeout = 15000
+            conn.readTimeout = 60000
+            conn.inputStream.withCloseable { input -> tmp.withOutputStream { out -> out << input } }
+            if (hash(tmp) != sha) throw new GradleException('BTA client checksum mismatch')
+            Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally { tmp.delete() }
+    }
+}
+
+dependencies {
+    compileOnly(files(client))
+    // Local jars can be supplied in libs/ to bypass an unavailable Maven mirror.
+    compileOnly(fileTree(dir: 'libs', include: ['*.jar']))
+    if (!file('libs/halplibe-6.2.0+8.0.1.jar').exists()) {
+        compileOnly('turniplabs:halplibe:6.2.0+8.0.1') { transitive = false }
+    }
+    compileOnly('net.fabricmc:fabric-loader:0.18.4-bta.11') { transitive = false }
+    compileOnly('net.fabricmc:sponge-mixin:0.17.0+mixin.0.8.7') { transitive = false }
+    compileOnly 'org.joml:joml:1.10.8'
+    compileOnly 'org.joml:joml-primitives:1.10.0'
+    compileOnly 'org.jspecify:jspecify:1.0.0'
+    compileOnly 'org.slf4j:slf4j-api:2.0.17'
+    compileOnly 'com.google.guava:guava:33.4.0-jre'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    dependsOn prepareBta
+    options.encoding = 'UTF-8'
+    options.release = 17
+    options.compilerArgs.add('-proc:none')
+}
